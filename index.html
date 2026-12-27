@@ -44,7 +44,17 @@ const n=v=>'\u200E'+Number(v).toLocaleString('en-US')+'\u200F ل.س';
 const num=s=>Number(String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,\s]/g,''));
 const btn=(t,a,c='wide')=>`<button class="${c}" data-a="${a}">${t}</button>`;
 const head=(t,s='')=>`<header><b>${t}</b><div>${s}</div></header>`;
-const day=t=>{const d=t?.toDate?t.toDate():new Date();return d.getDate()+'/'+(d.getMonth()+1)};
+const date=t=>t?.toDate?t.toDate():new Date();
+const day=t=>{const d=date(t);return d.getDate()+'/'+(d.getMonth()+1)+' · الساعة '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+let stats=null;
+async function summary(){
+  stats=null;go('month');
+  const now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),1);
+  let debt=0,paid=0,count=0;
+  const all=await Promise.all(accounts.map(a=>F.getDocs(F.query(F.collection(db,'accounts',a.id,'entries'),F.where('at','>=',start)))));
+  all.forEach(s=>s.docs.forEach(d=>{const v=d.data().amount;if(v>0){debt+=v;count++}else paid-=v}));
+  stats={debt,paid,count};if(view==='month')render();
+}
 
 let ac,mute=false;
 function play(k){if(mute)return;try{ac=ac||new AudioContext();ac.resume();const q={tap:[[800,0]],save:[[660,0],[880,.08],[1320,.16]],pay:[[1568,0],[2093,.06],[2637,.12]],warn:[[330,0],[260,.18]],error:[[180,0]]}[k];for(const [f,at] of q){const t=ac.currentTime+at,o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.001,t+(k==='tap'?.06:.3));o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.32)}}catch(_){}}
@@ -62,7 +72,8 @@ load:()=>'<p class="tag">عم يحمّل…</p>',
 login:()=>head('ع الحساب','دفتر الدين بين المحل والزبون')+btn('المتابعة بحساب Google','login'),
 setup:()=>head('أهلاً','مين إنت؟')+btn('🏪 أنا صاحب محل','mk:shop')+btn('🧍 أنا زبون','mk:cust','wide alt'),
 sname:()=>head('اسم المحل','بيظهر عند الزبون')+`<div class="card"><input id="sn" placeholder="اسم المحل" value="${esc(profile.shopName)}">${btn('حفظ','savename')}</div>`+(profile.shopName?btn('رجوع','go:set','wide alt'):''),
-home:()=>{const sum=accounts.reduce((s,a)=>s+a.balance,0);return head(esc(isShop()?profile.shopName:profile.name),(isShop()?'مجموع الديون: ':'مجموع ما عليك: ')+n(sum))+(accounts.length?'':'<p class="tag">لسا ما في حسابات.</p>')+accounts.map(a=>btn(`<span class="row"><span>${esc(isShop()?a.custName:a.shopName)}</span><b class="${over(a)?'over':''}">${n(a.balance)}</b></span>`,'open:'+a.id,'item')).join('')+(isShop()?btn('👤 إضافة زبون','go:newc'):`<div class="card" style="text-align:center"><div class="mute">فرجي هالرمز لصاحب المحل</div><div id="qr"></div><div class="big" dir="ltr">${esc(profile.code)}</div></div>`)+btn('⚙️ الإعدادات','go:set','wide alt')},
+home:()=>{const sum=accounts.reduce((s,a)=>s+a.balance,0);return head(esc(isShop()?profile.shopName:profile.name),(isShop()?'مجموع الديون: ':'مجموع ما عليك: ')+n(sum))+(accounts.length?'':'<p class="tag">لسا ما في حسابات.</p>')+accounts.map(a=>btn(`<span class="row"><span>${esc(isShop()?a.custName:a.shopName)}</span><b class="${over(a)?'over':''}">${n(a.balance)}</b></span>`,'open:'+a.id,'item')).join('')+(isShop()?btn('👤 إضافة زبون','go:newc')+btn('📊 ملخص الشهر','month','wide alt'):`<div class="card" style="text-align:center"><div class="mute">فرجي هالرمز لصاحب المحل</div><div id="qr"></div><div class="big" dir="ltr">${esc(profile.code)}</div></div>`)+btn('⚙️ الإعدادات','go:set','wide alt')},
+month:()=>{const top=[...accounts].filter(a=>a.balance>0).sort((x,y)=>y.balance-x.balance).slice(0,3),box=(t,v)=>`<div class="card"><div class="mute">${t}</div><div class="big">${v}</div></div>`;return head('ملخص الشهر','شهر '+(new Date().getMonth()+1))+(stats?box('الدين الجديد هالشهر',n(stats.debt))+box('اللي حصّلته هالشهر',n(stats.paid))+box('عدد عمليات الدين',stats.count):'<p class="tag">عم يحسب…</p>')+box('الباقي على الكل',n(accounts.reduce((s,a)=>s+a.balance,0)))+(top.length?'<div class="card"><div class="mute">أكتر ناس عليهم</div>'+top.map(a=>`<div class="row"><span>${esc(a.custName)}</span><b>${n(a.balance)}</b></div>`).join('')+'</div>':'')+btn('رجوع','go:home','wide alt')},
 set:()=>head('الإعدادات',esc(profile.name))+(isShop()?btn('✏️ اسم المحل','go:sname'):'')+btn('تسجيل خروج','logout','wide alt')+btn('رجوع','go:home','wide alt'),
 newc:()=>head('إضافة زبون','اطلب من الزبون رمزه')+`<div class="card">${btn('📷 امسح رمز QR','scan')}<p class="tag">أو اكتب الرمز</p><input id="cd" dir="ltr" placeholder="رمز الزبون" autocapitalize="characters"><input id="lm" inputmode="numeric" placeholder="اختياري: أقصى مبلغ للدين">${btn('إضافة','addc')}</div>`+btn('رجوع','go:home','wide alt'),
 acc:()=>{const a=acc();if(!a)return head('الحساب')+'<p class="tag">عم يحمّل الحساب… إذا طوّل، تأكد من النت.</p>'+btn('رجوع','go:home');return head(esc(isShop()?a.custName:a.shopName),'الحساب')+(note?`<div class="card pay">${note}</div>`:'')+entries.map(x=>`<div class="card row"><div>${esc(x.text)}<div class="mute">${day(x.at)}${x.objected?' · <span class="over">معترض عليه</span>':''}</div></div><div style="text-align:end"><b class="${x.amount<0?'pay':''}">${n(x.amount)}</b>${!isShop()&&x.amount>0&&!x.objected?'<br>'+btn('مو صحيح','obj:'+x.id,'alt'):''}</div></div>`).join('')+`<div class="card"><div class="mute">المجموع الكامل</div><div class="big ${over(a)?'over':''}">${n(a.balance)}</div>${a.limit>0?`<div class="mute">أقصى مبلغ ${n(a.limit)}</div>`:''}</div>`+(isShop()?btn('➕ دين جديد','go:add')+btn('سدّد','go:payv','wide alt')+btn('تعديل الحد','go:lim','wide alt'):'')+btn('رجوع','go:home','wide alt')},
@@ -168,6 +179,7 @@ app.addEventListener('click',async ev=>{
     else if(a==='scan')await scan();
     else if(a==='go'){if(x==='home'||x==='acc'||x==='add')pending=null;go(x)}
     else if(a==='open')open(x);
+    else if(a==='month')await summary();
     else if(a==='addc')await addCustomer();
     else if(a==='mic')mic();
     else if(a==='save'){const text=$('t').value.trim(),amount=num($('am').value);if(!text||!(amount>0))return say('اكتب الغرض والسعر');pending={text,amount};if(over(acc(),acc().balance+amount)){play('warn');go('limit')}else record()}
@@ -180,6 +192,7 @@ app.addEventListener('click',async ev=>{
   }catch(e){fail(e)}
 });
 A.onAuthStateChanged(auth,async u=>{
+  stats=null;
   stopCam();stopA?.();stopE?.();accounts=[];entries=[];pending=null;profile=null;me=u;
   if(!u)return go('login');
   try{const d=await F.getDoc(F.doc(db,'users',u.uid));if(!d.exists())return go('setup');profile=d.data();watchAccounts();enter()}catch(e){fail(e)}
